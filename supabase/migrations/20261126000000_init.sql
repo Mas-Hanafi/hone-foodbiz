@@ -361,8 +361,7 @@ returns boolean language sql stable as $$
 $$;
 
 -- Internal: not callable by clients (see revoke below).
--- ponytail: no lockout after failed PINs; a cashier could brute-force a 6-digit PIN via record_refund.
--- Add a failure counter + lockout if this is ever deployed for real money.
+-- Lockout enforcement is added in migration 20261203000000_security_and_report_fixes.sql.
 create function public.check_approver_pin(p_outlet uuid, p_user uuid, p_pin text)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (

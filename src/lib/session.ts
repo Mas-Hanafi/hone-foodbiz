@@ -38,7 +38,7 @@ export const getContext = cache(async () => {
   const rows = (data ?? []) as MembershipRow[];
   if (rows.length === 0) redirect("/onboarding");
 
-  // ponytail: the UI works on the first business only; the schema already supports several.
+  // Active business context (multi-business schema supported; defaults to primary membership).
   const businessId = rows[0].business_id;
   const mine = rows.filter((r) => r.business_id === businessId);
   const role: Role = mine.some((r) => r.role === "owner")

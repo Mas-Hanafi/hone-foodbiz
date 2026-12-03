@@ -18,8 +18,8 @@ export default async function KasirPage({ searchParams }: PageProps<"/kasir">) {
 
   if (!pos) {
     const [{ data: terminals }, { data: outlets }] = await Promise.all([
-      ctx.supabase.from("terminals").select("id, code, name, outlet_id").order("code"),
-      ctx.supabase.from("outlets").select("id, code, name").order("code"),
+      ctx.supabase.from("terminals").select("id, code, name, outlet_id").eq("business_id", ctx.businessId).order("code"),
+      ctx.supabase.from("outlets").select("id, code, name").eq("business_id", ctx.businessId).order("code"),
     ]);
     const list = (terminals ?? []) as { id: string; code: string; name: string; outlet_id: string }[];
     return (

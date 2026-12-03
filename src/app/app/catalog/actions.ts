@@ -84,16 +84,27 @@ export async function setProductModifiers(formData: FormData) {
   const ctx = await getContext();
   const back = backTo(formData, "product_id", CATALOG);
   const input = parse(z.object({ product_id: id, modifier_ids: ids }), formData, back);
-  // ponytail: delete + insert is two statements, not one transaction. Worst case a failed insert
-  // leaves the product with no modifiers until saved again; move to an RPC if that ever matters.
-  const { error: delError } = await ctx.supabase.from("product_modifiers").delete().eq("product_id", input.product_id);
-  if (delError) fail(back, dbError(delError));
+  // Upsert desired modifiers first so a failed write never wipes existing product modifiers.
   if (input.modifier_ids.length > 0) {
     const rows = input.modifier_ids.map((modifierId) => ({
-      business_id: ctx.businessId, product_id: input.product_id, modifier_id: modifierId,
+      business_id: ctx.businessId,
+      product_id: input.product_id,
+      modifier_id: modifierId,
     }));
-    const { error } = await ctx.supabase.from("product_modifiers").insert(rows);
-    if (error) fail(back, dbError(error));
+    const { error: insError } = await ctx.supabase
+      .from("product_modifiers")
+      .upsert(rows, { onConflict: "product_id,modifier_id", ignoreDuplicates: true });
+    if (insError) fail(back, dbError(insError));
+
+    const { error: pruneError } = await ctx.supabase
+      .from("product_modifiers")
+      .delete()
+      .eq("product_id", input.product_id)
+      .not("modifier_id", "in", `(${input.modifier_ids.join(",")})`);
+    if (pruneError) fail(back, dbError(pruneError));
+  } else {
+    const { error: delError } = await ctx.supabase.from("product_modifiers").delete().eq("product_id", input.product_id);
+    if (delError) fail(back, dbError(delError));
   }
   done(back, "saved");
 }

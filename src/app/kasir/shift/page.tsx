@@ -54,13 +54,15 @@ export default async function ShiftPage({ searchParams }: PageProps<"/kasir/shif
     );
   }
 
-  const { data: sales } = await ctx.supabase.from("sales_with_status").select("id, total, status").eq("shift_id", shift.id);
-  const live = ((sales ?? []) as { id: string; total: string; status: string }[]).filter((s) => s.status !== "voided");
-  const { data: cash } = live.length
-    ? await ctx.supabase.from("payments").select("amount").eq("method", "cash").in("sale_id", live.map((s) => s.id))
-    : { data: [] };
-  const cashIn = ((cash ?? []) as { amount: string }[]).reduce((sum, p) => sum + Number(p.amount), 0);
-  const revenue = live.reduce((sum, s) => sum + Number(s.total), 0);
+  const { data: sales } = await ctx.supabase.from("sales_with_status").select("id, total, refunded_amount, status").eq("shift_id", shift.id);
+  const live = ((sales ?? []) as { id: string; total: string; refunded_amount: string; status: string }[]).filter((s) => s.status !== "voided");
+  let cashIn = 0;
+  for (let i = 0; i < live.length; i += 200) {
+    const batch = live.slice(i, i + 200).map((s) => s.id);
+    const { data: cash } = await ctx.supabase.from("payments").select("amount").eq("method", "cash").in("sale_id", batch);
+    cashIn += ((cash ?? []) as { amount: string }[]).reduce((sum, p) => sum + Number(p.amount), 0);
+  }
+  const revenue = live.reduce((sum, s) => sum + Math.max(0, Number(s.total) - Number(s.refunded_amount)), 0);
   const { data: moveRows } = await ctx.supabase
     .from("cash_movements")
     .select("id, direction, amount, reason, created_at")

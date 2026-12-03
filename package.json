@@ -2,6 +2,7 @@
   "name": "hone-foodbiz",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "H One FoodBiz: open-source POS and bookkeeping for warung to restaurants",
   "scripts": {
     "dev": "next dev",

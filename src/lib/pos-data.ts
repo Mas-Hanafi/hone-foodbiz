@@ -26,12 +26,18 @@ type Row = Record<string, unknown>;
 const num = (v: unknown) => Number(v ?? 0);
 
 export async function loadTerminal(ctx: AppContext, terminalId: string) {
-  const { data: t } = await ctx.supabase.from("terminals").select("id, code, name, outlet_id").eq("id", terminalId).maybeSingle();
+  const { data: t } = await ctx.supabase
+    .from("terminals")
+    .select("id, code, name, outlet_id")
+    .eq("id", terminalId)
+    .eq("business_id", ctx.businessId)
+    .maybeSingle();
   if (!t) return null;
   const { data: o } = await ctx.supabase
     .from("outlets")
     .select("id, code, name, timezone, tax_rate, tax_inclusive, service_rate, cash_rounding, max_cashier_discount_pct")
     .eq("id", t.outlet_id)
+    .eq("business_id", ctx.businessId)
     .maybeSingle();
   if (!o) return null;
   const outlet: PosOutlet = {
@@ -56,12 +62,12 @@ export async function loadOpenShift(ctx: AppContext, terminalId: string) {
 export async function loadCatalog(ctx: AppContext, outletId: string): Promise<PosCatalog> {
   const db = ctx.supabase;
   const [cats, products, variants, modifiers, links, prices] = await Promise.all([
-    db.from("categories").select("id, name").order("sort").order("name"),
-    db.from("products").select("id, name, category_id, price, track_stock").eq("active", true).order("name"),
-    db.from("product_variants").select("id, product_id, name, price").eq("active", true).order("sort").order("price"),
-    db.from("modifiers").select("id, name, price").eq("active", true).order("name"),
-    db.from("product_modifiers").select("product_id, modifier_id"),
-    db.from("outlet_prices").select("product_id, variant_id, price").eq("outlet_id", outletId),
+    db.from("categories").select("id, name").eq("business_id", ctx.businessId).order("sort").order("name"),
+    db.from("products").select("id, name, category_id, price, track_stock").eq("business_id", ctx.businessId).eq("active", true).order("name"),
+    db.from("product_variants").select("id, product_id, name, price").eq("business_id", ctx.businessId).eq("active", true).order("sort").order("price"),
+    db.from("modifiers").select("id, name, price").eq("business_id", ctx.businessId).eq("active", true).order("name"),
+    db.from("product_modifiers").select("product_id, modifier_id").eq("business_id", ctx.businessId),
+    db.from("outlet_prices").select("product_id, variant_id, price").eq("business_id", ctx.businessId).eq("outlet_id", outletId),
   ]);
   const override = new Map<string, number>();
   ((prices.data ?? []) as Row[]).forEach((p) => override.set(`${p.product_id}:${p.variant_id ?? ""}`, num(p.price)));

@@ -18,23 +18,32 @@ const ADD_HREF = "/app/catalog?tambah=1#tambah-menu";
 
 const isActive = (path: string, href: string) => (href === "/app" ? path === "/app" : path.startsWith(href));
 
-/** M3 navigation rail on wide screens (add FAB + Kasir item); on phones a bar whose loud centre button opens the cashier. */
-export function AppNav({ showStaff, showReports }: { showStaff: boolean; showReports: boolean }) {
+/** M3 navigation rail on wide screens (add FAB for managers/owners + Kasir item); on phones a bar whose centre button opens the cashier. */
+export function AppNav({ showStaff, showReports, canManage = true }: { showStaff: boolean; showReports: boolean; canManage?: boolean }) {
   const path = usePathname();
-  const railItems = [HOME, KASIR, SALES, ...(showReports ? [REPORTS] : []), CATALOG, OUTLETS, ...(showStaff ? [STAFF] : [])];
+  const railItems = [
+    HOME,
+    KASIR,
+    SALES,
+    ...(showReports ? [REPORTS] : []),
+    ...(canManage ? [CATALOG, OUTLETS] : []),
+    ...(showStaff ? [STAFF] : []),
+  ];
   // M3 navigation bar holds at most five; Staf is reached from Beranda's quick actions on phones.
-  const items = [HOME, SALES, CATALOG, OUTLETS];
+  const items = canManage ? [HOME, SALES, CATALOG, OUTLETS] : [HOME, SALES];
 
   return (
     <>
       <nav aria-label="Navigasi utama" className="sticky top-0 hidden h-dvh w-24 shrink-0 flex-col items-center gap-3 bg-surface-low py-5 md:flex">
-        <Link
-          href={ADD_HREF}
-          aria-label="Tambah menu"
-          className="press mb-4 grid size-14 place-items-center rounded-2xl bg-primary-container text-on-primary-container shadow-card hover:shadow-raised"
-        >
-          <Plus className="size-6" aria-hidden />
-        </Link>
+        {canManage && (
+          <Link
+            href={ADD_HREF}
+            aria-label="Tambah menu"
+            className="press mb-4 grid size-14 place-items-center rounded-2xl bg-primary-container text-on-primary-container shadow-card hover:shadow-raised"
+          >
+            <Plus className="size-6" aria-hidden />
+          </Link>
+        )}
         {railItems.map((item) => (
           <RailLink key={item.href} item={item} active={isActive(path, item.href)} />
         ))}

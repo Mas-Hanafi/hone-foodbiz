@@ -64,6 +64,20 @@ const METHODS: { id: Method; label: string }[] = [
 const lineKey = (productId: string, variantId: string | null, modifierIds: string[]) =>
   [productId, variantId ?? "", [...modifierIds].sort().join(",")].join("|");
 
+function newUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const h = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 export function PosScreen({ terminalId, catalog, outlet, discountCap, initialMessage }: {
   terminalId: string; catalog: PosCatalog; outlet: PosOutlet; discountCap: number | null; initialMessage?: string;
 }) {
@@ -86,7 +100,7 @@ export function PosScreen({ terminalId, catalog, outlet, discountCap, initialMes
   const cartRef = useRef<HTMLDialogElement>(null);
   const payRef = useRef<HTMLDialogElement>(null);
   const heldRef = useRef<HTMLDialogElement>(null);
-  const saleId = useRef<string>(crypto.randomUUID());
+  const saleId = useRef<string>(newUuid());
   const heldKey = `pos-held:${outlet.id}`;
   const queueRef = useRef<HTMLDialogElement>(null);
   const [queue, setQueue] = useState<QueuedSale<SaleInput>[]>([]);
@@ -132,7 +146,7 @@ export function PosScreen({ terminalId, catalog, outlet, discountCap, initialMes
     };
   }, [terminalId, sync]);
 
-  // ponytail: held orders live on this device only (localStorage); a shared table board needs a server table.
+  // Held orders are stored per device in localStorage for fast offline resume.
   useEffect(() => {
     try {
       setHeld(JSON.parse(localStorage.getItem(heldKey) ?? "[]") as HeldOrder[]);
@@ -161,19 +175,45 @@ export function PosScreen({ terminalId, catalog, outlet, discountCap, initialMes
     const time = new Intl.DateTimeFormat("id-ID", { timeStyle: "short" }).format(new Date());
     storeHeld([
       ...held,
-      { id: crypto.randomUUID(), label: tableLabel.trim() || `Pesanan ${time}`, tableLabel, orderType, discountPct, lines, savedAt: Date.now() },
+      { id: newUuid(), label: tableLabel.trim() || `Pesanan ${time}`, tableLabel, orderType, discountPct, lines, savedAt: Date.now() },
     ]);
     resetCart();
     cartRef.current?.close();
   }
 
   function resumeOrder(order: HeldOrder) {
-    setLines(order.lines);
-    setDiscountPct(order.discountPct);
+    const byId = new Map(catalog.products.map((p) => [p.id, p]));
+    let repriced = false;
+    const refreshed: Line[] = [];
+    for (const l of order.lines) {
+      const product = byId.get(l.productId);
+      if (!product) {
+        repriced = true;
+        continue;
+      }
+      const variant = l.variantId ? product.variants.find((v) => v.id === l.variantId) : undefined;
+      if (l.variantId && !variant) {
+        repriced = true;
+        continue;
+      }
+      const mods = product.modifiers.filter((m) => l.modifierIds.includes(m.id));
+      const unitPrice = (variant?.price ?? product.price) + mods.reduce((s, m) => s + m.price, 0);
+      if (unitPrice !== l.unitPrice) repriced = true;
+      refreshed.push({
+        ...l,
+        modifierIds: mods.map((m) => m.id),
+        name: product.name,
+        detail: [variant?.name, ...mods.map((m) => m.name)].filter(Boolean).join(", "),
+        unitPrice,
+      });
+    }
+    setLines(refreshed);
+    setDiscountPct(discountCap !== null ? Math.min(order.discountPct, discountCap) : order.discountPct);
     setTableLabel(order.tableLabel);
     setOrderType(order.orderType);
     storeHeld(held.filter((h) => h.id !== order.id));
     heldRef.current?.close();
+    if (repriced) setNotice("Sebagian harga/menu diperbarui mengikuti katalog terbaru.");
   }
 
   const toneOf = useMemo(() => new Map(catalog.categories.map((c, i) => [c.id, TONES[i % TONES.length]])), [catalog.categories]);
@@ -194,7 +234,10 @@ export function PosScreen({ terminalId, catalog, outlet, discountCap, initialMes
   const itemCount = lines.reduce((s, l) => s + l.qty, 0);
   const change = !split && method === "cash" ? tendered - due.total : 0;
   const splitLeft = due.total - splitRows.reduce((s, r) => s + r.amount, 0);
-  const canPay = split ? splitLeft === 0 && splitRows.every((r) => r.amount > 0) : method !== "cash" || change >= 0;
+  const splitDuplicateCash = split && splitRows.filter((r) => r.method === "cash").length > 1;
+  const canPay = split
+    ? !splitDuplicateCash && splitLeft === 0 && splitRows.every((r) => r.amount > 0)
+    : method !== "cash" || change >= 0;
 
   function add(product: PosProduct, variantId: string | null = null, modifierIds: string[] = [], qty = 1) {
     const variant = product.variants.find((v) => v.id === variantId);
@@ -260,7 +303,7 @@ export function PosScreen({ terminalId, catalog, outlet, discountCap, initialMes
         // No answer from the server: keep the sale on this device and finish it here.
         const saved = storeQueue([...pendingRef.current, { input, total: totalDue, queuedAt: Date.now() }]);
         if (!saved) return setError("Tidak ada koneksi dan memori perangkat penuh. Transaksi belum tersimpan.");
-        saleId.current = crypto.randomUUID();
+        saleId.current = newUuid();
         resetCart();
         payRef.current?.close();
         setNotice(`Offline: ${rupiah(totalDue)} disimpan di perangkat dan dikirim otomatis saat online.${changeDue > 0 ? ` Kembalian ${rupiah(changeDue)}.` : ""}`);
@@ -472,8 +515,8 @@ export function PosScreen({ terminalId, catalog, outlet, discountCap, initialMes
                     + Metode lain
                   </button>
                 )}
-                <p className={`num ml-auto rounded-xl px-3 py-2 text-sm font-extrabold ${splitLeft === 0 ? "bg-tertiary-container text-on-tertiary-container" : "bg-error-container text-on-error-container"}`}>
-                  {splitLeft === 0 ? "Pas" : splitLeft > 0 ? `Sisa ${rupiah(splitLeft)}` : `Lebih ${rupiah(-splitLeft)}`}
+                <p className={`num ml-auto rounded-xl px-3 py-2 text-sm font-extrabold ${!splitDuplicateCash && splitLeft === 0 ? "bg-tertiary-container text-on-tertiary-container" : "bg-error-container text-on-error-container"}`}>
+                  {splitDuplicateCash ? "Tunai maksimal 1 baris" : splitLeft === 0 ? "Pas" : splitLeft > 0 ? `Sisa ${rupiah(splitLeft)}` : `Lebih ${rupiah(-splitLeft)}`}
                 </p>
               </div>
               <p className="text-xs text-on-surface-variant">Bagian tunai dibayar pas; pembulatan tunai tidak berlaku saat dibagi.</p>
@@ -644,6 +687,9 @@ function CartPanel({ lines, orderType, setOrderType, setQty, clear, tableLabel, 
   outlet: PosOutlet;
   onPay: () => void;
 }) {
+  const [customDisc, setCustomDisc] = useState("");
+  const maxDisc = discountCap ?? 100;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 p-4">
@@ -714,9 +760,9 @@ function CartPanel({ lines, orderType, setOrderType, setQty, clear, tableLabel, 
                 <button
                   key={p}
                   type="button"
-                  aria-pressed={discountPct === p}
-                  onClick={() => setDiscountPct(p)}
-                  className={`press num min-h-9 rounded-lg px-2.5 text-xs font-bold ${discountPct === p ? "bg-secondary-container text-on-secondary-container" : "border border-outline"}`}
+                  aria-pressed={discountPct === p && customDisc === ""}
+                  onClick={() => { setCustomDisc(""); setDiscountPct(p); }}
+                  className={`press num min-h-9 rounded-lg px-2.5 text-xs font-bold ${discountPct === p && customDisc === "" ? "bg-secondary-container text-on-secondary-container" : "border border-outline"}`}
                 >
                   {p ? `${p}%` : "Tanpa"}
                 </button>
@@ -725,11 +771,20 @@ function CartPanel({ lines, orderType, setOrderType, setQty, clear, tableLabel, 
                 <span className="sr-only">Diskon persen lain</span>
                 <input
                   inputMode="decimal"
-                  value={[0, 5, 10].includes(discountPct) ? "" : String(discountPct)}
+                  value={customDisc}
                   placeholder="%"
                   onChange={(e) => {
-                    const v = Math.min(Number(e.target.value.replace(",", ".")) || 0, discountCap ?? 100);
-                    setDiscountPct(Math.max(0, v));
+                    const raw = e.target.value.replace(/[^0-9.,]/g, "");
+                    setCustomDisc(raw);
+                    const normalized = raw.replace(",", ".");
+                    const parsed = Number(normalized);
+                    if (!raw) {
+                      setDiscountPct(0);
+                    } else if (Number.isFinite(parsed)) {
+                      const clamped = Math.max(0, Math.min(parsed, maxDisc));
+                      setDiscountPct(clamped);
+                      if (parsed > maxDisc) setCustomDisc(String(maxDisc));
+                    }
                   }}
                   className="num min-h-9 w-14 rounded-lg border border-outline bg-surface-lowest px-2 text-center text-xs font-bold focus:border-primary focus:outline-none"
                 />

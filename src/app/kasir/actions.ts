@@ -14,7 +14,13 @@ export async function chooseTerminal(formData: FormData) {
   const { terminal_id } = parse(z.object({ terminal_id: z.uuid("noTerminal") }), formData, POS);
   const ctx = await getContext();
   if (!(await loadTerminal(ctx, terminal_id))) fail(POS, "noTerminal");
-  (await cookies()).set(TERMINAL_COOKIE, terminal_id, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
+  (await cookies()).set(TERMINAL_COOKIE, terminal_id, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 365,
+  });
   redirect(POS);
 }
 
@@ -174,13 +180,14 @@ export async function recordSale(raw: SaleInput): Promise<SaleResult> {
     .select("receipt_no")
     .eq("terminal_id", pos.terminal.id)
     .eq("business_date", date)
+    .like("receipt_no", `${prefix}%`)
     .order("receipt_no", { ascending: false })
     .limit(1)
     .maybeSingle();
-  let seq = last ? Number(String(last.receipt_no).slice(prefix.length)) + 1 : 1;
+  const parsedSeq = last ? Number(String(last.receipt_no).slice(prefix.length)) : 0;
+  let seq = Number.isFinite(parsedSeq) && parsedSeq > 0 ? parsedSeq + 1 : 1;
 
-  // ponytail: numbering reads the last receipt then inserts; two devices sharing one terminal code
-  // can collide, so retry a few times. Queued offline sales get their number here, when they sync.
+  // Retry up to 3 times if concurrent terminals collide on receipt_no; queued offline sales get numbered on sync.
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const { error } = await ctx.supabase.rpc("record_sale", {
       p: {

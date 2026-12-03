@@ -2,12 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getContext } from "@/lib/session";
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const cell = (v: unknown) => {
   const s = v === null || v === undefined ? "" : String(v);
-  // Quote everything that could break a row, and neutralise spreadsheet formula injection.
-  const safe = /^[=+\-@]/.test(s) && Number.isNaN(Number(s)) ? `'${s}` : s;
-  return /[",\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  // Neutralise spreadsheet formula injection (including leading whitespace/tab/CR and pipe).
+  const safe = /^[\t\r ]*[=+\-@|]/.test(s) && Number.isNaN(Number(s)) ? `'${s}` : s;
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 };
 
 /** Sales in a date range as CSV, one row per sale. RLS limits rows to what the caller may see. */
@@ -19,10 +20,12 @@ export async function GET(request: NextRequest) {
   const to = sp.get("sampai") ?? "";
   if (!isoDate.test(from) || !isoDate.test(to) || from > to) return new NextResponse("Invalid range", { status: 400 });
   const outlet = sp.get("outlet");
+  if (outlet && !uuidRe.test(outlet)) return new NextResponse("Invalid outlet", { status: 400 });
 
   let query = ctx.supabase
     .from("sales_with_status")
     .select("id, receipt_no, business_date, created_at, outlet_id, status, order_type, table_label, subtotal, discount_total, service_total, tax_total, rounding, total, refunded_amount")
+    .eq("business_id", ctx.businessId)
     .gte("business_date", from)
     .lte("business_date", to)
     .order("created_at")
@@ -30,7 +33,7 @@ export async function GET(request: NextRequest) {
   if (outlet) query = query.eq("outlet_id", outlet);
   const [{ data: sales, error }, { data: outlets }] = await Promise.all([
     query,
-    ctx.supabase.from("outlets").select("id, code"),
+    ctx.supabase.from("outlets").select("id, code").eq("business_id", ctx.businessId),
   ]);
   if (error) return new NextResponse("Query failed", { status: 500 });
   const ids = (sales ?? []).map((s) => s.id as string);
@@ -48,7 +51,7 @@ export async function GET(request: NextRequest) {
     (methods.get(s.id as string) ?? []).join(" "),
   ]);
   const csv = [header, ...rows].map((r) => r.map(cell).join(",")).join("\n");
-  return new NextResponse(`﻿${csv}\n`, {
+  return new NextResponse(`\uFEFF${csv}\n`, {
     headers: {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": `attachment; filename="penjualan-${from}-${to}.csv"`,

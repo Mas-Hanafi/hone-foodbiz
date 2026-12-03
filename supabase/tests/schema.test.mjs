@@ -75,6 +75,7 @@ test('owner bootstraps a business and staff', async () => {
   const [own] = await as(U.ownerA, `select role, display_name, email from public.memberships`)
   assert.deepEqual(own, { role: 'owner', display_name: 'Sari', email: `${U.ownerA}@test` })
   ;[{ id: S.outlet1 }] = await as(U.ownerA, `select id from public.outlets where code = 'JKT'`)
+  await as(U.ownerA, `update public.outlets set tax_rate = 10, max_cashier_discount_pct = 10 where id = $1`, [S.outlet1])
   ;[{ id: S.outlet2 }] = await as(U.ownerA,
     `insert into public.outlets (business_id, code, name) values ($1,'YOG','Yogyakarta') returning id`, [S.business])
   await as(U.ownerA, `insert into public.memberships (business_id, outlet_id, user_id, role, display_name) values
@@ -135,6 +136,11 @@ test('bad sales are rejected', async () => {
   const lying = sale(4); lying.items[0].line_total = 1000
   await assert.rejects(as(U.cashier, `select public.record_sale($1)`, [lying]), /line_total/)
   await assert.rejects(as(U.cashier, `select public.record_sale($1)`, [sale(1, { id: id(1099) })]), /unique|duplicate/)
+  // Direct RPC tampering checks (P0 security hardening)
+  const tamperedPrice = sale(20); tamperedPrice.items[0].unit_price = 1; tamperedPrice.items[0].line_total = 2
+  await assert.rejects(as(U.cashier, `select public.record_sale($1)`, [tamperedPrice]), /unit_price/)
+  await assert.rejects(as(U.cashier, `select public.record_sale($1)`, [sale(21, { tax_rate: 0, tax_total: 0, total: 55000, payments: [{ method: 'cash', amount: 55000, tendered: 55000 }] })]), /tax or service/)
+  await assert.rejects(as(U.cashier, `select public.record_sale($1)`, [sale(22, { discount_total: 20000, tax_total: 3500, total: 38500, payments: [{ method: 'cash', amount: 38500, tendered: 38500 }] })]), /cashier limit/)
 })
 
 test('clients cannot write or rewrite sales directly', async () => {
@@ -203,18 +209,48 @@ test('partial cash refund, then close shift with expected cash', async () => {
   await assert.rejects(as(U.cashier, `select public.close_shift($1, 1)`, [S.shift]), /already closed/)
 })
 
-test('sales report aggregates only what the caller may see', async () => {
+test('sales report aggregates only what the caller may see and blocks closed-shift writes', async () => {
+  // Closed shift must reject new sales and cash movements
+  await assert.rejects(as(U.cashier, `select public.record_sale($1)`, [sale(7)]), /shift is closed/)
+  await assert.rejects(as(U.cashier, `insert into public.cash_movements (id, business_id, outlet_id, shift_id, direction, amount, reason)
+    values ($1,$2,$3,$4,'out',1000,'late')`, [id(3002), S.business, S.outlet1, S.shift]))
+
   const report = async (uid) => (await as(uid, `select public.sales_report('2026-11-26', '2026-11-26') as r`))[0].r
   const before = await report(U.ownerA)
   assert.equal(before.count, 1) // sale 6; sale 1 was voided
   assert.equal(before.voided, 1)
   assert.equal(Number(before.gross), 60500)
   assert.equal(Number(before.refunds), 5500)
-  await as(U.cashier, `select public.record_sale($1)`, [sale(7)])
+  // Net payment by method reflects refund (60500 - 5500 = 55000)
+  assert.deepEqual(before.by_method, [{ method: 'cash', amount: 55000 }])
+
+  // Open a new shift for sale 7
+  S.shift2 = id(2)
+  await as(U.cashier, `insert into public.shifts (id, business_id, outlet_id, terminal_id, cashier_id, opening_float)
+    values ($1,$2,$3,$4,$5,100000)`, [S.shift2, S.business, S.outlet1, S.terminal, U.cashier])
+  await as(U.cashier, `select public.record_sale($1)`, [sale(7, { shift_id: S.shift2 })])
   const after = await report(U.ownerA)
   assert.equal(after.count, 2)
   assert.equal(Number(after.cogs), 51000) // per sale: 2 x 12.000 + 1 x 1.500
   assert.deepEqual(after.top_products.map((p) => p.name), ['Nasi Ayam', 'Es Teh'])
-  assert.deepEqual(after.by_method.map((m) => m.method), ['cash'])
+  assert.deepEqual(after.by_method, [{ method: 'cash', amount: 115500 }])
   assert.equal((await report(U.cashier2)).count, 0) // other outlet: RLS hides JKT sales
+})
+
+test('atomic stock opname and PIN lockout work', async () => {
+  const [{ d }] = await as(U.manager, `select public.record_stock_opname($1, $2, 15, 'Opname pagi') as d`, [S.outlet1, S.nasi])
+  assert.equal(Number(d), 9) // balance was 6 after sale 6 (-2) & sale 7 (-2) from 10
+  const [bal] = await as(U.manager, `select qty from public.stock_balances where outlet_id = $1 and product_id = $2`, [S.outlet1, S.nasi])
+  assert.equal(bal.qty, '15.000')
+  await assert.rejects(as(U.cashier, `select public.record_stock_opname($1, $2, 1, 'x')`, [S.outlet1, S.nasi]), /forbidden/)
+
+  // PIN brute-force lockout after 5 failures
+  for (let i = 0; i < 5; i += 1) {
+    await as(U.cashier, `select public.record_pin_failure($1, $2)`, [S.outlet1, U.manager])
+  }
+  await assert.rejects(
+    as(U.cashier, `select public.record_refund($1,$2,'refund',1000,'qris',null,'test',$3,'246810')`,
+      [id(2099), id(1007), U.manager]),
+    /pin locked/,
+  )
 })

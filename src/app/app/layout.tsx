@@ -2,16 +2,24 @@ import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { signOut } from "@/app/auth/actions";
 import { AppNav } from "@/components/app-nav";
+import { isDemoMode } from "@/lib/demo";
 import { ROLE_LABEL, getContext } from "@/lib/session";
 
 export default async function AppLayout({ children }: LayoutProps<"/app">) {
   const ctx = await getContext();
   const initials = ctx.displayName.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  const demo = isDemoMode();
 
   return (
     <div className="flex flex-1">
-      <AppNav showStaff={ctx.role === "owner"} showReports={ctx.role !== "cashier"} />
+      <AppNav showStaff={ctx.role === "owner"} showReports={ctx.role !== "cashier"} canManage={ctx.role !== "cashier"} />
       <div className="flex min-w-0 flex-1 flex-col">
+        {demo && (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-secondary-container px-4 py-2 text-xs font-bold text-on-secondary-container sm:px-8">
+            <span>Mode Demo (Data Sintetis) · Peran aktif: {ROLE_LABEL[ctx.role]} ({ctx.displayName})</span>
+            <span className="num">PIN Void/Refund: 123456 (Pemilik) · 654321 (Manajer)</span>
+          </div>
+        )}
         <header className="flex items-center gap-3 px-4 pt-4 sm:px-8 sm:pt-6">
           <span className="min-w-0 flex-1 truncate font-display text-lg font-extrabold">{ctx.businessName}</span>
           <span className="hidden text-sm text-on-surface-variant sm:block">

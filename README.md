@@ -9,6 +9,8 @@
 
 Open-source point of sale and bookkeeping for small food businesses, from a warung to a restaurant. Ring up orders on a phone or tablet, print receipts (58 mm, 80 mm, A4), track shifts, cash, expenses and stock, read daily reports, and keep selling when the internet drops.
 
+- **Live Demo:** https://hone-foodbiz.vercel.app (1-click demo login for **Pemilik**, **Manajer**, and **Kasir** — synthetic data)
+
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FMas-Hanafi%2Fhone-foodbiz&env=NEXT_PUBLIC_SUPABASE_URL,NEXT_PUBLIC_SUPABASE_ANON_KEY&envDescription=Supabase%20project%20URL%20and%20publishable%20(anon)%20key&envLink=https%3A%2F%2Fgithub.com%2FMas-Hanafi%2Fhone-foodbiz%23getting-started&project-name=hone-foodbiz)
 
 ![Cashier screen](docs/screenshots/kasir.png)
@@ -39,7 +41,11 @@ Next.js 16 (App Router, server actions), TypeScript, Tailwind v4, Supabase (Post
 ## Getting started
 
 1. Create a Supabase project and run the files in `supabase/migrations/` in order (SQL editor, or `supabase db push`).
-2. Optional demo data: run `supabase/seed.sql`. It creates a demo owner, a menu and 14 days of sales. Sign in as `demo@hone-foodbiz.test` / `demo-foodbiz`. These credentials are public, so change the password or delete that user on a deployment others can reach.
+2. Optional demo data: run `supabase/seed.sql`. It creates a demo business (*Warung Senja*), menu with variants & modifiers, 14 days of sales, and 3 role-separated accounts (password: `demo-foodbiz`):
+   - **Pemilik (Owner):** `demo@hone-foodbiz.test` (Void/Refund PIN: `123456`)
+   - **Manajer (Manager):** `manajer@hone-foodbiz.test` (Void/Refund PIN: `654321`)
+   - **Kasir (Cashier):** `kasir@hone-foodbiz.test` (10% discount cap, RLS-scoped)
+   Set `NEXT_PUBLIC_DEMO_MODE=true` only on public demo deployments; keep `false` for real business installations.
 3. Run the app:
 
 ```bash

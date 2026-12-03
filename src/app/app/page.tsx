@@ -20,10 +20,10 @@ export default async function DashboardPage() {
   const db = ctx.supabase;
   const count = async (q: PromiseLike<{ count: number | null }>) => (await q).count ?? 0;
   const [{ data: outletRows }, { data: termRows }, products, staff] = await Promise.all([
-    db.from("outlets").select("id, code, name, tax_rate, service_rate, receipt_footer").order("code"),
-    db.from("terminals").select("outlet_id"),
-    count(db.from("products").select("id", { count: "exact", head: true }).eq("active", true)),
-    count(db.from("memberships").select("id", { count: "exact", head: true }).eq("active", true)),
+    db.from("outlets").select("id, code, name, tax_rate, service_rate, receipt_footer").eq("business_id", ctx.businessId).order("code"),
+    db.from("terminals").select("outlet_id").eq("business_id", ctx.businessId),
+    count(db.from("products").select("id", { count: "exact", head: true }).eq("business_id", ctx.businessId).eq("active", true)),
+    count(db.from("memberships").select("id", { count: "exact", head: true }).eq("business_id", ctx.businessId).eq("active", true)),
   ]);
   const outlets = (outletRows ?? []) as Outlet[];
   const terminalsPer = new Map<string, number>();
@@ -50,14 +50,25 @@ export default async function DashboardPage() {
       <PageHeader
         size="lg"
         title={`Halo, ${ctx.displayName}`}
-        description={next ? "Beberapa langkah lagi sampai usahamu siap jualan." : "Semua siap. Saatnya jualan."}
+        description={isCashier ? "Pilih terminal, buka shift, lalu mulai catat pesanan pelanggan." : next ? "Beberapa langkah lagi sampai usahamu siap jualan." : "Semua siap. Saatnya jualan."}
       >
-        <ButtonLink href="/kasir" look={next ? "tonal" : "filled"}>
+        <ButtonLink href="/kasir" look={isCashier || !next ? "filled" : "tonal"}>
           <ShoppingCart className="size-4" aria-hidden />Buka kasir
         </ButtonLink>
       </PageHeader>
 
       <div className="grid gap-5 lg:grid-cols-[1.35fr_1fr]">
+        {isCashier ? (
+          <Card tone="tertiary" title="Layar kasir siap digunakan" className="self-start">
+            <p className="opacity-90">
+              Kamu masuk sebagai <strong>Kasir</strong>. Buka layar kasir untuk menerima pesanan, cetak struk, atau kelola shift laci.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <ButtonLink href="/kasir"><ShoppingCart className="size-4" aria-hidden />Buka kasir</ButtonLink>
+              <ButtonLink href="/app/transaksi" look="outlined">Riwayat transaksi</ButtonLink>
+            </div>
+          </Card>
+        ) : (
         <Card tone={next ? "primary" : "tertiary"} title={next ? "Siapkan usaha" : "Usaha siap jalan"} className="self-start">
           <div className="mb-5 flex items-center gap-3">
             <div
@@ -119,23 +130,27 @@ export default async function DashboardPage() {
             </details>
           )}
         </Card>
+        )}
 
         <div className="grid content-start gap-5">
           <Card title="Aksi cepat">
             <div className="grid grid-cols-4 gap-1">
-              <QuickAction href="/app/catalog?tambah=1#tambah-menu" icon={<Plus className="size-5" />} tone="primary" label="Menu" />
-              <QuickAction href="/app/outlets#tambah-outlet" icon={<Store className="size-5" />} tone="secondary" label="Outlet" />
-              <QuickAction href={firstOutlet ? `/app/outlets/${firstOutlet}` : "/app/outlets"} icon={<MonitorSmartphone className="size-5" />} tone="tertiary" label="Terminal" />
-              {isOwner ? (
-                <QuickAction href="/app/staff#tambah-staf" icon={<UserPlus className="size-5" />} tone="secondary" label="Staf" />
-              ) : (
-                <QuickAction href="/app/catalog/modifiers" icon={<Percent className="size-5" />} tone="secondary" label="Tambahan" />
-              )}
               {!isCashier && (
                 <>
+                  <QuickAction href="/app/catalog?tambah=1#tambah-menu" icon={<Plus className="size-5" />} tone="primary" label="Menu" />
+                  <QuickAction href="/app/outlets#tambah-outlet" icon={<Store className="size-5" />} tone="secondary" label="Outlet" />
+                  <QuickAction href={firstOutlet ? `/app/outlets/${firstOutlet}` : "/app/outlets"} icon={<MonitorSmartphone className="size-5" />} tone="tertiary" label="Terminal" />
+                  {isOwner ? (
+                    <QuickAction href="/app/staff#tambah-staf" icon={<UserPlus className="size-5" />} tone="secondary" label="Staf" />
+                  ) : (
+                    <QuickAction href="/app/catalog/modifiers" icon={<Percent className="size-5" />} tone="secondary" label="Tambahan" />
+                  )}
                   <QuickAction href="/app/laporan" icon={<ChartColumn className="size-5" />} tone="primary" label="Laporan" />
                   <QuickAction href="/app/stok" icon={<Boxes className="size-5" />} tone="tertiary" label="Stok" />
                 </>
+              )}
+              {isCashier && (
+                <QuickAction href="/kasir" icon={<ShoppingCart className="size-5" />} tone="primary" label="Kasir" />
               )}
               <QuickAction href="/app/pengeluaran" icon={<Wallet className="size-5" />} tone="secondary" label="Biaya" />
             </div>
