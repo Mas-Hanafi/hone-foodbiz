@@ -19,21 +19,24 @@ type Outlet = { id: string; code: string; name: string; timezone: string };
 
 const DAY = 86_400_000;
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const shift = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 const dayLabel = (date: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { ...opts, timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 
 export default async function LaporanPage({ searchParams }: PageProps<"/app/laporan">) {
-  const ctx = await getContext();
+  const [ctx, sp] = await Promise.all([getContext(), searchParams]);
   if (ctx.role === "cashier") return (<><PageHeader title="Laporan" /><Notice error="forbidden" /></>);
-  const sp = await searchParams;
-  const { data: outletRows } = await ctx.supabase.from("outlets").select("id, code, name, timezone").order("code");
-  const outlets = (outletRows ?? []) as Outlet[];
-  const today = businessDate(new Date(), outlets[0]?.timezone ?? "Asia/Jakarta");
+  const today = businessDate(new Date(), "Asia/Jakarta");
   const to = typeof sp.sampai === "string" && isoDate.test(sp.sampai) ? sp.sampai : today;
   const from = typeof sp.dari === "string" && isoDate.test(sp.dari) && sp.dari <= to ? sp.dari : shift(to, -6);
-  const outletId = typeof sp.outlet === "string" && outlets.some((o) => o.id === sp.outlet) ? sp.outlet : "";
+  const requestedOutlet = typeof sp.outlet === "string" && uuidRe.test(sp.outlet) ? sp.outlet : "";
 
-  const { data, error } = await ctx.supabase.rpc("sales_report", { p_from: from, p_to: to, p_outlet: outletId || null });
+  const [{ data: outletRows }, { data, error }] = await Promise.all([
+    ctx.supabase.from("outlets").select("id, code, name, timezone").eq("business_id", ctx.businessId).order("code"),
+    ctx.supabase.rpc("sales_report", { p_from: from, p_to: to, p_outlet: requestedOutlet || null }),
+  ]);
+  const outlets = (outletRows ?? []) as Outlet[];
+  const outletId = requestedOutlet && outlets.some((o) => o.id === requestedOutlet) ? requestedOutlet : "";
   const r = (data ?? {}) as Report;
   const n = (v: unknown) => Number(v ?? 0);
   const net = n(r.gross) - n(r.refunds);

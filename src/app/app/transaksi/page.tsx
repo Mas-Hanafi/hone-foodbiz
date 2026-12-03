@@ -14,23 +14,29 @@ type SaleRow = {
 };
 type Outlet = { id: string; code: string; name: string; timezone: string };
 
-export default async function TransaksiPage({ searchParams }: PageProps<"/app/transaksi">) {
-  const ctx = await getContext();
-  const sp = await searchParams;
-  const { data: outletRows } = await ctx.supabase.from("outlets").select("id, code, name, timezone").order("code");
-  const outlets = (outletRows ?? []) as Outlet[];
-  const outletFilter = typeof sp.outlet === "string" && outlets.some((o) => o.id === sp.outlet) ? sp.outlet : "";
-  const today = businessDate(new Date(), outlets[0]?.timezone ?? "Asia/Jakarta");
-  const date = typeof sp.tanggal === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.tanggal) ? sp.tanggal : today;
+const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-  let query = ctx.supabase
+export default async function TransaksiPage({ searchParams }: PageProps<"/app/transaksi">) {
+  const [ctx, sp] = await Promise.all([getContext(), searchParams]);
+  const today = businessDate(new Date(), "Asia/Jakarta");
+  const date = typeof sp.tanggal === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.tanggal) ? sp.tanggal : today;
+  const requestedOutlet = typeof sp.outlet === "string" && uuidRe.test(sp.outlet) ? sp.outlet : "";
+
+  let salesQuery = ctx.supabase
     .from("sales_with_status")
     .select("id, receipt_no, outlet_id, total, refunded_amount, status, created_at, order_type")
+    .eq("business_id", ctx.businessId)
     .eq("business_date", date)
     .order("created_at", { ascending: false })
     .limit(300);
-  if (outletFilter) query = query.eq("outlet_id", outletFilter);
-  const { data } = await query;
+  if (requestedOutlet) salesQuery = salesQuery.eq("outlet_id", requestedOutlet);
+
+  const [{ data: outletRows }, { data }] = await Promise.all([
+    ctx.supabase.from("outlets").select("id, code, name, timezone").eq("business_id", ctx.businessId).order("code"),
+    salesQuery,
+  ]);
+  const outlets = (outletRows ?? []) as Outlet[];
+  const outletFilter = requestedOutlet && outlets.some((o) => o.id === requestedOutlet) ? requestedOutlet : "";
   const sales = (data ?? []) as SaleRow[];
 
   const live = sales.filter((s) => s.status !== "voided");

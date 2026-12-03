@@ -11,7 +11,13 @@ export const ROLE_LABEL: Record<Role, string> = {
   cashier: "Kasir",
 };
 
-type MembershipRow = { business_id: string; outlet_id: string | null; role: Role; display_name: string };
+type MembershipRow = {
+  business_id: string;
+  outlet_id: string | null;
+  role: Role;
+  display_name: string;
+  businesses: { name: string } | { name: string }[] | null;
+};
 
 /** Signed-in user or redirect to /login. getClaims() verifies the JWT, unlike getSession(). */
 export const requireUser = cache(async () => {
@@ -31,11 +37,11 @@ export const getContext = cache(async () => {
   const { supabase, userId } = await requireUser();
   const { data, error } = await supabase
     .from("memberships")
-    .select("business_id, outlet_id, role, display_name")
+    .select("business_id, outlet_id, role, display_name, businesses(name)")
     .eq("user_id", userId)
     .eq("active", true);
   if (error) throw new Error(`memberships: ${error.message}`);
-  const rows = (data ?? []) as MembershipRow[];
+  const rows = (data ?? []) as unknown as MembershipRow[];
   if (rows.length === 0) redirect("/onboarding");
 
   // Active business context (multi-business schema supported; defaults to primary membership).
@@ -46,13 +52,14 @@ export const getContext = cache(async () => {
     : mine.some((r) => r.role === "manager")
       ? "manager"
       : "cashier";
-  const { data: business } = await supabase.from("businesses").select("name").eq("id", businessId).single();
+  const bizRel = mine[0].businesses;
+  const businessName = Array.isArray(bizRel) ? (bizRel[0]?.name ?? "") : (bizRel?.name ?? "");
 
   return {
     supabase,
     userId,
     businessId,
-    businessName: (business?.name as string | undefined) ?? "",
+    businessName,
     role,
     displayName: mine[0].display_name,
   };
