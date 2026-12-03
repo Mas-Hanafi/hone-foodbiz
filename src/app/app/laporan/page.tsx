@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Download, Wallet } from "lucide-react";
-import { ButtonLink, Card, Notice, PageHeader } from "@/components/ui";
+import { ButtonLink, Card, Notice, PageHeader, buttonClass } from "@/components/ui";
 import { rupiah } from "@/lib/format";
 import { businessDate } from "@/lib/pos-math";
 import { METHOD_LABEL } from "@/lib/sale-status";
@@ -53,7 +53,7 @@ export default async function LaporanPage({ searchParams }: PageProps<"/app/lapo
     <>
       <PageHeader title="Laporan" description={`${dayLabel(from, { day: "numeric", month: "short" })} sampai ${dayLabel(to, { day: "numeric", month: "short", year: "numeric" })}`}>
         <ButtonLink href="/app/pengeluaran" look="tonal"><Wallet className="size-4" aria-hidden />Pengeluaran</ButtonLink>
-        <ButtonLink href={`/app/laporan/csv?${query}`} look="outlined" prefetch={false}><Download className="size-4" aria-hidden />Unduh CSV</ButtonLink>
+        <a href={`/app/laporan/csv?${query}`} download className={buttonClass("outlined")}><Download className="size-4" aria-hidden />Unduh CSV</a>
       </PageHeader>
       {error && <Notice error="generic" />}
 
