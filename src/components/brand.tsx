@@ -7,7 +7,7 @@ const WORDMARK = "M157.2 5.2 L157.2 43.8 L157.8 44.5 L179.8 44.5 L184.8 43.5 L18
  */
 export function BrandLockup({ product = "FoodBiz", className = "" }: { product?: string; className?: string }) {
   return (
-    <span className={`inline-flex items-end gap-[0.3em] font-display text-[22px] leading-none font-extrabold text-black dark:text-white ${className}`}>
+    <span className={`inline-flex items-end gap-[0.3em] font-display text-[22px] leading-none font-extrabold text-black ${className}`}>
       <svg viewBox="0 0 910.5 261.8" aria-hidden className="h-[1em] w-auto shrink-0" fill="currentColor">
         <path fillRule="evenodd" d={WORDMARK} />
       </svg>
